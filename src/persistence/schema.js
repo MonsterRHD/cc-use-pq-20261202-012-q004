@@ -53,6 +53,28 @@ CREATE TABLE reports (
   ends INTEGER NOT NULL, revision INTEGER NOT NULL, summary TEXT NOT NULL, checksum TEXT NOT NULL,
   created INTEGER NOT NULL, status TEXT NOT NULL, prior INTEGER REFERENCES reports(number)
 );
+CREATE TABLE partition_adjustments (
+  code TEXT PRIMARY KEY, plot TEXT NOT NULL REFERENCES plots(code),
+  effective INTEGER NOT NULL, label TEXT NOT NULL, reason TEXT NOT NULL,
+  created INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active'
+);
+CREATE TABLE partition_parts (
+  adjustment TEXT NOT NULL REFERENCES partition_adjustments(code),
+  plot TEXT NOT NULL REFERENCES plots(code), label TEXT NOT NULL, position INTEGER NOT NULL,
+  PRIMARY KEY(adjustment,plot), UNIQUE(plot)
+);
+CREATE TABLE scope_claims (
+  code TEXT PRIMARY KEY, adjustment TEXT NOT NULL REFERENCES partition_adjustments(code),
+  assignment TEXT NOT NULL REFERENCES assignments(code), seq INTEGER NOT NULL,
+  plot TEXT NOT NULL REFERENCES plots(code), checksum TEXT NOT NULL, stamp INTEGER NOT NULL,
+  readings INTEGER NOT NULL, note TEXT NOT NULL, created INTEGER NOT NULL,
+  UNIQUE(assignment,seq)
+);
+CREATE TABLE settlements (
+  number INTEGER PRIMARY KEY, adjustment TEXT NOT NULL REFERENCES partition_adjustments(code),
+  revision INTEGER NOT NULL, summary TEXT NOT NULL, checksum TEXT NOT NULL,
+  created INTEGER NOT NULL, status TEXT NOT NULL, prior INTEGER REFERENCES settlements(number)
+);
 CREATE TABLE journal (
   number INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL,
   details TEXT NOT NULL, previous TEXT NOT NULL, signature TEXT NOT NULL
@@ -64,4 +86,8 @@ CREATE INDEX source_epoch ON assignments(source,epoch,starts);
 CREATE INDEX observation_time ON observations(assignment,stamp);
 CREATE INDEX report_plot ON reports(plot,starts,ends,revision);
 CREATE INDEX anomaly_state ON anomalies(state,number);
+CREATE INDEX partition_plot ON partition_adjustments(plot,effective);
+CREATE INDEX partition_part_adjustment ON partition_parts(adjustment,position);
+CREATE INDEX scope_claim_adjustment ON scope_claims(adjustment,plot);
+CREATE INDEX settlement_adjustment ON settlements(adjustment,revision);
 `;

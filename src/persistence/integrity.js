@@ -168,6 +168,61 @@ function reports(db, events) {
   return result;
 }
 
+function partitions(db, events) {
+  const findings = [];
+  for (const row of db.prepare('SELECT * FROM partition_adjustments ORDER BY code').all()) {
+    const history = events.get(row.code) ?? [];
+    const registered = one(history, 'partition-adjusted');
+    const parts = db.prepare('SELECT * FROM partition_parts WHERE adjustment=? ORDER BY position').all(row.code);
+    const expectedParts = parts.map(part => ({ plot: part.plot, label: part.label }));
+    if (!registered || registered.at !== row.created ||
+        registered.details.plot !== row.plot || registered.details.effective !== row.effective ||
+        registered.details.label !== row.label || registered.details.reason !== row.reason ||
+        !equal(registered.details.parts, expectedParts) || parts.some((part, i) => part.position !== i)) {
+      findings.push(issue('partition', row.code, 'adjustment'));
+    }
+    for (const claim of db.prepare('SELECT * FROM scope_claims WHERE adjustment=? ORDER BY code').all(row.code)) {
+      const claimEvents = (events.get(claim.code) ?? []).filter(e => e.kind === 'scope-claimed');
+      const fact = claimEvents.length === 1 ? claimEvents[0] : null;
+      const packet = db.prepare('SELECT checksum,state,envelope FROM packets WHERE assignment=? AND seq=?')
+        .get(claim.assignment, claim.seq);
+      const part = parts.find(one => one.plot === claim.plot);
+      let stampOk = false;
+      if (packet) {
+        try { stampOk = JSON.parse(packet.envelope).value.stamp === claim.stamp; } catch { stampOk = false; }
+      }
+      if (!fact || fact.at !== claim.created || fact.details.claim !== claim.code ||
+          fact.details.adjustment !== claim.adjustment || fact.details.assignment !== claim.assignment ||
+          fact.details.seq !== claim.seq || fact.details.plot !== claim.plot ||
+          fact.details.checksum !== claim.checksum || fact.details.stamp !== claim.stamp ||
+          fact.details.note !== claim.note || !packet || packet.checksum !== claim.checksum ||
+          packet.state !== 'accepted' || !stampOk || !part || claim.stamp < row.effective) {
+        findings.push(issue('scope-claim', claim.code, 'evidence'));
+      }
+    }
+  }
+  for (const row of db.prepare('SELECT * FROM scope_claims ORDER BY code').all()) {
+    const duplicate = db.prepare('SELECT count(*) AS n FROM scope_claims WHERE assignment=? AND seq=?')
+      .get(row.assignment, row.seq).n;
+    if (duplicate !== 1) findings.push(issue('scope-claim', row.code, 'unique-frame'));
+  }
+  for (const row of db.prepare('SELECT * FROM settlements ORDER BY number').all()) {
+    const history = events.get(String(row.number)) ?? [];
+    const created = one(history, 'settlement-published');
+    const summary = JSON.parse(row.summary);
+    const successor = db.prepare('SELECT number FROM settlements WHERE prior=?').get(row.number);
+    if (!created || created.at !== row.created || created.details.adjustment !== row.adjustment ||
+        created.details.revision !== row.revision || created.details.checksum !== row.checksum ||
+        created.details.prior !== row.prior || digest(summary) !== row.checksum ||
+        summary.kind !== 'partition-settlement' || summary.adjustment.code !== row.adjustment ||
+        !summary.reconciliation.tied ||
+        row.status !== (successor ? 'superseded' : 'published')) {
+      findings.push(issue('settlement', String(row.number), 'statement'));
+    }
+  }
+  return findings;
+}
+
 export function inspect(db, journal) {
   const sqlite = db.prepare('PRAGMA integrity_check(1)').get().integrity_check === 'ok';
   const references = db.prepare('PRAGMA foreign_key_check').all().length === 0;
@@ -181,12 +236,14 @@ export function inspect(db, journal) {
       for (const row of db.prepare('SELECT * FROM lanes').all()) {
         findings.push(...stream(db, row, events.get(row.assignment) ?? []));
       }
-      findings.push(...anomalyEvidence(db, events), ...reports(db, events), ...reconstruction.compare(db,events), ...receipts.audit(db,events,journal));
+      findings.push(...anomalyEvidence(db, events), ...reports(db, events), ...reconstruction.compare(db,events),
+        ...receipts.audit(db,events,journal), ...partitions(db,events));
     } catch {
       findings.push(issue('storage', 'internal', 'malformed'));
     }
   }
-  const counts = Object.fromEntries(['plots','sources','assignments','packets','observations','anomalies','reports','receipts']
+  const counts = Object.fromEntries(['plots','sources','assignments','packets','observations','anomalies','reports','receipts',
+    'partition_adjustments','partition_parts','scope_claims','settlements']
     .map(table => [table, db.prepare('SELECT count(*) AS value FROM '+table).get().value]));
   return { ok: sqlite && references && chain.ok && !findings.length, sqlite, references, chain, findings: findings.slice(0,100), counts };
 }

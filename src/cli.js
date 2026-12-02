@@ -10,6 +10,7 @@ import { createServer, listen } from './ingest/transport.js';
 
 const HELP = `fieldwatch-ledger
   demo
+  partition-demo
   init <账本路径> <签章材料文件>
   key <输出文件>
   operate <账本> <签章材料> <动作> [JSON文件]
@@ -36,6 +37,10 @@ async function run(args) {
   if (mode === 'demo') {
     const { demo } = await import('./demo.js');
     return await demo();
+  }
+  if (mode === 'partition-demo') {
+    const { partitionDemo } = await import('./partition-demo.js');
+    return await partitionDemo();
   }
   if (mode === 'key' && rest.length === 1) {
     return { output: save(rest[0],randomBytes(32).toString('hex')) };

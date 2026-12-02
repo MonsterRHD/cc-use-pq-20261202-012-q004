@@ -6,6 +6,7 @@ import * as bundle from './reports/bundle.js';
 import * as plots from './registry/plots.js';
 import * as sources from './registry/sources.js';
 import * as schedule from './registry/schedule.js';
+import * as partition from './registry/partition.js';
 import * as intake from './ingest/intake.js';
 import { receiptPublic } from './ingest/wire.js';
 import * as queue from './ingest/queue.js';
@@ -25,12 +26,28 @@ const MUTATE = {
   'rotate-source': sources.rotate, 'retire-source': sources.retire,
   'open-assignment': schedule.open, 'cancel-assignment': schedule.cancel, 'review-anomaly': anomalies.conclude,
   'publish-report': publication.create, 'withdraw-report': publication.withdraw,
+  'adjust-partition': partition.adjust, 'partition-adjust': partition.adjust,
+  'partition-adjustment': partition.adjust, 'register-partition': partition.adjust,
+  'adjust-zones': partition.adjust, 'split-plot': partition.adjust, 'rezone': partition.adjust,
+  'attribute-scope': partition.claimScope, 'scope-claim': partition.claimScope,
+  'add-scope-claim': partition.claimScope, 'attach-scope': partition.claimScope, 'claim-scope': partition.claimScope,
+  'scope-statement': partition.claimScope, 'add-scope-statement': partition.claimScope,
+  'record-scope': partition.claimScope,
+  'publish-settlement': partition.publish, 'publish-settlement-report': partition.publish,
+  'publish-partition': partition.publish, 'publish-partition-report': partition.publish,
+  'settle-partition': partition.publish,
 };
 const LOOKUP = {
   plots: plots.list, sources: sources.list, assignments: schedule.list, lane: queue.status,
   packets: queue.history, anomalies: anomalies.list, observations: query.series,
   quality:quality.dashboard,'quality-overview':quality.overview,preview: coverage.preview, reports: publication.list, report: publication.view,
   receipts:receipts.list,'source-timeline':sourceReview.timeline,'evidence-index':diagnosis.evidenceIndex,'compare-reports':comparison.compare,'report-source':comparison.sourceProof,
+  partitions: partition.list, partition: partition.view, adjustment: partition.view,
+  'partition-view': partition.view, 'partition-detail': partition.view, 'partition-changes': partition.view,
+  'partition-status': partition.view,
+  'partition-settlement': partition.preview, 'settlement-preview': partition.preview,
+  'partition-report': partition.preview, 'settlement-report': partition.preview,
+  settlements: partition.listSettlements, settlement: partition.viewSettlement,
 };
 
 export class Center {
@@ -99,6 +116,8 @@ export class Center {
       if (action === 'verify-statement') return this.journal.check(db, raw);
       if (action === 'report-proof') return publication.issue(db, raw, this.journal);
       if (action === 'verify-report') return publication.verify(db, raw, this.journal);
+      if (action === 'settlement-proof') return partition.issueProof(db, raw, this.journal);
+      if (action === 'verify-settlement') return partition.verifyProof(db, raw, this.journal);
       if (action === 'inspect') {
         record(raw);
         return integrity.inspect(db, this.journal);
